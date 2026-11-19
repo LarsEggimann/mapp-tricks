@@ -5,7 +5,7 @@ import pandas as pd # type: ignore
 import numpy as np # type: ignore
 import uncertainties # type: ignore
 from uncertainties import ufloat, UFloat, Variable # type: ignore
-from uncertainties.umath import exp # type: ignore # pylint: disable=no-name-in-module
+from uncertainties.umath import exp, log # type: ignore # pylint: disable=no-name-in-module
 import plotly.graph_objects as go # type: ignore
 
 from ...plotting import apply_my_plotly_style
@@ -188,9 +188,23 @@ class HPGeCalibration:
         - half_life: half life of the isotope [s]
         """
         efficiency = self.evaluate_efficiency_at_energy(peak_energy)
-        decay_constant = np.log(2) / half_life  # decay constant [1/s]
+        decay_constant = log(2) / half_life  # decay constant [1/s]
 
         return (peak_area / (life_time * efficiency * branching_ratio)) * (decay_constant * real_time) / (1 - exp(-decay_constant * real_time))
+
+    def get_activity_for_peak_at_start_of_measurement_using_count_rate(self, count_rate: UFloat, peak_energy, real_time, branching_ratio, half_life) -> UFloat:
+        """
+        Calculate the activity for a given peak at the start of measurement.
+        - count_rate: net peak count rate [#counts/s], can be a ufloat
+        - peak_energy: energy of the peak [keV], used to calculate the detector efficiency
+        - real_time: real time of the measurement [s]
+        - branching_ratio: branching ratio of the decay that contributes to the peak
+        - half_life: half life of the isotope [s]
+        """
+        efficiency = self.evaluate_efficiency_at_energy(peak_energy)
+        decay_constant = log(2) / half_life  # decay constant [1/s]
+
+        return (count_rate / (efficiency * branching_ratio)) * (decay_constant * real_time) / (1 - exp(-decay_constant * real_time))
 
     def get_activity_for_peak_at_end_of_beam(self, peak_area: UFloat, peak_energy, life_time, real_time, cooling_time, branching_ratio, half_life) -> UFloat:
         """
@@ -203,6 +217,21 @@ class HPGeCalibration:
         - branching_ratio: branching ratio of the decay that contributes to the peak
         - half_life: half life of the isotope [s]
         """
-        decay_constant = np.log(2) / half_life  # decay constant [1/s]
+        decay_constant = log(2) / half_life  # decay constant [1/s]
         activity_at_start_of_spectra_measurement = self.get_activity_for_peak_at_start_of_measurement(peak_area, peak_energy, life_time, real_time, branching_ratio, half_life)
+        print(f"cooling time: {cooling_time}, decay constant: {decay_constant}, exp(decay_constant * cooling_time): {exp(decay_constant * cooling_time)}")
+        return activity_at_start_of_spectra_measurement * exp(decay_constant * cooling_time)  # activity at end of beam
+
+    def get_activity_for_peak_at_end_of_beam_using_count_rate(self, count_rate: UFloat, peak_energy, real_time, cooling_time, branching_ratio, half_life) -> UFloat:
+        """
+        Calculate the activity for a given peak at the end of beam. all parameters can be ufloat
+        - count_rate: net peak count rate [#counts/s]
+        - peak_energy: energy of the peak [keV], used to calculate the detector efficiency
+        - real_time: real time of the measurement [s]
+        - cooling_time: cooling time, time between end of beam and start of detector measurement [s]
+        - branching_ratio: branching ratio of the decay that contributes to the peak
+        - half_life: half life of the isotope [s]
+        """
+        decay_constant = log(2) / half_life  # decay constant [1/s]
+        activity_at_start_of_spectra_measurement = self.get_activity_for_peak_at_start_of_measurement_using_count_rate(count_rate, peak_energy, real_time, branching_ratio, half_life)
         return activity_at_start_of_spectra_measurement * exp(decay_constant * cooling_time)  # activity at end of beam

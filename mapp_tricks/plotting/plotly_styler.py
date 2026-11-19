@@ -19,12 +19,12 @@ my_plotly_theme.layout.update(
     paper_bgcolor=bg_color,
     plot_bgcolor=bg_color,
 
-    margin=dict(l=10, r=10, t=50, b=80), 
+    margin=dict(l=10, r=0, t=20, b=80), 
     width=850,
     height=450,
     font=dict(
         family="AVHershey Complex", # before: Computer Modern
-        size=22,
+        size=24,
         color=text_color
     ),
     xaxis=dict(
@@ -41,7 +41,7 @@ my_plotly_theme.layout.update(
         gridcolor=grid_color,
         gridwidth=1,
 
-        tickfont=dict(size=22),
+        tickfont=dict(size=24),
     ),
     yaxis=dict(
         zeroline=False,
@@ -57,7 +57,7 @@ my_plotly_theme.layout.update(
         gridcolor=grid_color,
         gridwidth=1,
 
-        tickfont=dict(size=22),
+        tickfont=dict(size=24),
     ),
 )
 

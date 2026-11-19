@@ -46,7 +46,7 @@ def parse_csv(filename: str) -> pd.DataFrame:
 
         # if the column contains an ISO datetime string, parse it as datetime
         elif col_str.str.contains(r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}', regex=True).any():
-            df[col] = pd.to_datetime(df[col], errors='coerce')
+            df[col] = pd.to_datetime(df[col], errors='coerce', utc=True)
             
     return df
 

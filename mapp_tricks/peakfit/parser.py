@@ -385,7 +385,12 @@ def sum_spectra_in_folder(folder_path: str, file_type: Literal["*.txt", "*.cnf"]
         if not group:
             continue
 
-        result_file_name = os.path.join(result_dir, f"summed_{i+1}-{i+group_size}.txt")
+        # take file name of first and last file in group for result file name
+        first_file_name = os.path.splitext(os.path.basename(group[0].original_file_name))[0]
+        last_file_name = os.path.splitext(os.path.basename(group[-1].original_file_name))[0]
+        last_file_num = last_file_name.split('_')[-1].split('.')[0]  # take last part after '_' and before '.'
+
+        result_file_name = os.path.join(result_dir, f"summed_{first_file_name}_to_{last_file_num}.txt")
 
         sum_spectra(group, result_file_name)
 

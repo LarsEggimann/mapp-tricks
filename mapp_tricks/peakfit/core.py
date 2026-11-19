@@ -86,7 +86,7 @@ class PeakFitter:
         m_0 = 0
         b_0 = np.mean(y)
         mu_0 = x[np.argmax(y)]
-        sigma_0 = (energy_range[1] - energy_range[0]) / 6
+        sigma_0 = (energy_range[1] - energy_range[0]) / 9
         peak_height_0 = max(0, np.max(y) - b_0)
         amp_0 = peak_height_0 * sigma_0 * np.sqrt(2 * np.pi)
 
@@ -317,6 +317,17 @@ class PeakFitter:
                 print(f"Error processing {file}: {e}")
                 continue
 
+        # get first mu value to use in the output filename
+        peakfit_results = [res for _, res in results]
+        first_mu = int(peakfit_results[0].mu.n) if peakfit_results else 'XX'
+        file_name = f'{first_mu}keV_peakfit_results.csv'
+
+        # convert results to DataFrame and save to CSV
+        if save_results:
+            os.makedirs(output_dir, exist_ok=True)
+            df = pd.DataFrame([res.to_dict() for res in peakfit_results])
+            df.to_csv(os.path.join(output_dir, file_name), index=False)
+        
         # helper to save plots in parallel
         if save_plots:
             tasks = [
@@ -337,16 +348,6 @@ class PeakFitter:
                     )
                 )
 
-        # get first mu value to use in the output filename
-        peakfit_results = [res for _, res in results]
-        first_mu = int(peakfit_results[0].mu.n) if peakfit_results else 'XX'
-        file_name = f'{first_mu}keV_peakfit_results.csv'
-
-        # convert results to DataFrame and save to CSV
-        if save_results:
-            os.makedirs(output_dir, exist_ok=True)
-            df = pd.DataFrame([res.to_dict() for res in peakfit_results])
-            df.to_csv(os.path.join(output_dir, file_name), index=False)
 
         if verbose:
             print(f"peakfit - processed {len(results)} files and saved results to {output_dir}/{file_name}")

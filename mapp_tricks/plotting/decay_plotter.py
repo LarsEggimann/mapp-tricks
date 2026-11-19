@@ -26,7 +26,7 @@ def double_exponential_decay(t, A0_1, half_life_1, A0_2, half_life_2):
     tau2 = half_life_2 / np.log(2)
     return A0_1 * np.exp(-t / tau1) + A0_2 * np.exp(-t / tau2)
 
-def plot_decay_curve_with_fit(spectra_df: pd.DataFrame, target_name: str = "unknown target", show_plot: bool = True):
+def plot_decay_curve_with_fit(spectra_df: pd.DataFrame, target_name: str = "unknown target", expected_half_life_s: float = 1000, show_plot: bool = True):
 
     # test prints
     first_date = spectra_df['time'].min()
@@ -46,7 +46,7 @@ def plot_decay_curve_with_fit(spectra_df: pd.DataFrame, target_name: str = "unkn
         exponential_decay,
         x_data,
         y_data,
-        p0=[y_data.max(), 1000],
+        p0=[y_data.max(), expected_half_life_s],
         sigma=y_err,
         absolute_sigma=True
     )
@@ -55,6 +55,7 @@ def plot_decay_curve_with_fit(spectra_df: pd.DataFrame, target_name: str = "unkn
 
     print(f"Fitted parameters: count rate at t0 = {a0:.uS}, fitted half-life = {fitted_half_life/60:.uS} minutes")
     print(f"Fitted parameters: count rate at t0 = {a0:.uS}, fitted half-life = {fitted_half_life/3600:.uS} hours")
+    print(f"Fitted parameters: count rate at t0 = {a0:.uS}, fitted half-life = {fitted_half_life/(3600 * 24):.uS} days")
     print(f"data acquisition time: {(x_data.max() - x_data.min())/3600:.2f} hours")
     # print(f"Expected half-life: {half_life_99mTc/3600:.uS} hours")
 
@@ -126,6 +127,7 @@ def plot_decay_curve_with_fit(spectra_df: pd.DataFrame, target_name: str = "unkn
         title_text=f'Decay Analysis - {target_name}',
         height=800,
         width=1200,
+        margin=dict(t=60)
     )
 
         # make error bars less prominent for all traces

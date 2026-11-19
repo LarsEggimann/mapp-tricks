@@ -1,5 +1,5 @@
 import os
-from attr import dataclass
+from dataclasses import dataclass
 from typing_extensions import Literal
 import pandas as pd # type: ignore
 import numpy as np # type: ignore
