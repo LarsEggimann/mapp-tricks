@@ -1,8 +1,10 @@
 from collections.abc import Callable
 from typing import Optional
 from scipy.interpolate import interp1d
-from uncertainties import ufloat_fromstr, UFloat, Variable # type: ignore
+from uncertainties.unumpy import nominal_values, std_devs # type: ignore
+from uncertainties import ufloat, ufloat_fromstr, UFloat, Variable # type: ignore
 import pandas as pd # type: ignore
+import numpy as np # type: ignore
 
 def _parse_tuple(val: str) -> Optional[tuple[float, float]]:
     """Example: convert range (130, 150) to tuple (130, 150)"""
@@ -55,15 +57,16 @@ def store_csv(df: pd.DataFrame, filename: str, ufloat_format: str = 'precision')
     Store DataFrame to a standardized CSV file while preserving the precision of the ufloat
     values. The ufloat_format parameter can be set to 'precision' to store the values with their precision, or 'bracket' to store the nice bracket notation.
     """
-    for index, row in df.iterrows():
-        for col in df.columns:
+    df_copy = df.copy()  # create a copy to avoid modifying the original DataFrame
+    for index, row in df_copy.iterrows():
+        for col in df_copy.columns:
             if isinstance(row[col], Variable) or isinstance(row[col], UFloat):
                 ufloat_val = row[col]
                 if ufloat_format == 'precision':
-                    df.at[index, col] = f"{ufloat_val.nominal_value}+/-{ufloat_val.std_dev}"
+                    df_copy.at[index, col] = f"{ufloat_val.nominal_value}+/-{ufloat_val.std_dev}"
                 elif ufloat_format == 'bracket':
-                    df.at[index, col] = f"{ufloat_val:.uS}"
-    df.to_csv(filename, index=False)
+                    df_copy.at[index, col] = f"{ufloat_val:.uS}"
+    df_copy.to_csv(filename, index=False)
 
 
 def convert_color_hex_to_rgba(hex_color: str) -> str:
@@ -229,3 +232,65 @@ def parse_iaea_monitor_reaction(file_path):
     df = pd.read_csv(file_path, sep="\\s+", comment="#", header=None, names=columns, skiprows=5)
 
     return df
+
+def weighted_average(values: list[UFloat]) -> UFloat:
+    """Calculate the inverse-variance weighted average of a list of UFloat values."""
+    if not values:
+        raise ValueError("Cannot calculate the weighted average of an empty list.")
+
+    uncertainties = std_devs(values)
+
+    if np.any(uncertainties <= 0):
+        raise ValueError("All values must have a positive standard deviation.")
+
+    weights = 1 / uncertainties**2
+    sum_weights = np.sum(weights)
+    average = np.sum(nominal_values(values) * weights) / sum_weights
+    uncertainty = np.sqrt(1 / sum_weights)
+
+    return ufloat(average, uncertainty)
+
+
+import numpy as np
+from uncertainties import ufloat
+
+def weighted_mass_mean(
+    measurements: list[float],
+    readability: float = 0.01,
+) -> ufloat:
+    """
+    Calculate the mean mass and combined uncertainty of repeated
+    measurements using an analytical balance.
+    Default values are for a Shimadzu AUW120D.
+
+    Parameters
+    ----------
+    measurements : list[float]
+        Repeated mass measurements in mg.
+    readability : float
+        Balance readability in mg (default: 0.01 mg).
+
+    Returns
+    -------
+    ufloat
+        Mean mass with combined standard uncertainty in mg.
+    """
+    measurements = np.asarray(measurements, dtype=float)
+
+    if measurements.size < 2:
+        raise ValueError("At least two measurements are required.")
+
+    # Type A: Statistical uncertainty of the mean
+    u_A = np.std(measurements, ddof=1) / np.sqrt(measurements.size)
+
+    # Type B: Readability uncertainty (rectangular distribution)
+    u_B = readability / np.sqrt(12)
+
+    # note: The manufacturer's repeatability of 0.02mg specification is not
+    # included separately, since the experimentally observed scatter
+    # already accounts for the balance repeatability, probably maybe I think
+
+    # combine standard uncertainty
+    u_c = np.sqrt(u_A**2 + u_B**2)
+
+    return ufloat(np.mean(measurements), u_c)

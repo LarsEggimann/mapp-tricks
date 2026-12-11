@@ -4,18 +4,20 @@ from typing import Literal
 import numpy as np
 from scipy.interpolate import interp1d
 from uncertainties import ufloat, UFloat, nominal_value # type: ignore
+from uncertainties.unumpy import nominal_values, std_devs # type: ignore
 from uncertainties.umath import exp, log # pylint: disable=no-name-in-module # type: ignore
 from datetime import datetime
 
 from ..peakfit import PeakFitter
 from ..spectrometer_calibrations import HPGeCalibration
 from ..orbitos_utils import ElectrometerDataAnalyzer
-from ..utils import parse_iaea_monitor_reaction
+from ..utils import parse_iaea_monitor_reaction, parse_srim_data_normalized, interpolate_srim_data, weighted_average
 
 @dataclass
 class MonitoringReaction:
     name: str
     data_path: str
+    msp_data_path: str
     gamma_lines: list[float]  # keV, sorted from low to high
     intensities: list[UFloat] # as fraction
     half_life: UFloat  # seconds
@@ -28,18 +30,40 @@ monitoring_reactions_dict = {
     'natCu(p,x)63Zn': MonitoringReaction(
         name='natCu(p,x)63Zn',
         data_path='data/natCu_p_x_63Zn.txt',
+        msp_data_path='data/MSP_29Cu_srim.txt',
         gamma_lines=[669.64, 962.07],
         intensities=[ufloat(0.083, 0.005), ufloat(0.0653, 0.0032)],
         half_life=ufloat(38.49, 0.05) * 60,  # seconds
         molar_mass=ufloat(63.546, 0.003),  # g/mol
+        # scale_factor=1.0123
     ),
     'natCu(p,x)65Zn': MonitoringReaction(
         name='natCu(p,x)65Zn',
         data_path='data/natCu_p_x_65Zn.txt',
+        msp_data_path='data/MSP_29Cu_srim.txt',
         gamma_lines=[1115.539],
         intensities=[ufloat(0.5012, 0.0007)],
         half_life=ufloat(243.93, 0.09) * 24 * 60 * 60,  # seconds
         molar_mass=ufloat(63.546, 0.003),  # g/mol
+        # scale_factor=0.9724
+    ),
+    'natMo(p,x)96Tc': MonitoringReaction(
+        name='natMo(p,x)96Tc',
+        data_path='data/natMo_p_x_96Tc.txt',
+        msp_data_path='data/MSP_42Mo_srim.txt',
+        gamma_lines=[778.22, 812.54, 849.86, 1126.85],
+        intensities=[ufloat(0.99760, 0.001), ufloat(0.82, 0.03), ufloat(0.98, 0.04), ufloat(0.152, 0.012)],
+        half_life=ufloat(4.28, 0.07) * 24 * 60 * 60,  # seconds
+        molar_mass=ufloat(95.95, 0.01),  # g/mol
+    ),
+        'natMo(p,x)95mTc': MonitoringReaction(
+        name='natMo(p,x)95mTc',
+        data_path='data/natMo_p_x_95mTc.txt',
+        msp_data_path='data/MSP_42Mo_srim.txt',
+        gamma_lines=[204.117, 582.082, 835.149],
+        intensities=[ufloat(0.632, 0.008), ufloat(0.30, 0.004), ufloat(0.266, 0.004)],       
+        half_life=ufloat(61, 2) * 24 * 60 * 60,  # seconds
+        molar_mass=ufloat(95.95, 0.01),  # g/mol
     ),
 
 }
@@ -49,7 +73,7 @@ q = 1.602176634e-19  # elementary charge in Coulombs
 
 
 def calculate_Q_per_cm2(
-        monitoring_reaction: Literal['natCu(p,x)63Zn', 'natCu(p,x)65Zn'],
+        monitoring_reaction: Literal['natCu(p,x)63Zn', 'natCu(p,x)65Zn', 'natMo(p,x)95mTc', 'natMo(p,x)96Tc'],
         spectra_file_path: str,
         hpge_calibration: HPGeCalibration,
         monitoring_foil_mass: UFloat,
@@ -65,7 +89,7 @@ def calculate_Q_per_cm2(
 
     Parameters
     ----------
-    monitoring_reaction : Literal['natCu(p,x)63Zn', 'natCu(p,x)65Zn']
+    monitoring_reaction : Literal['natCu(p,x)63Zn', 'natCu(p,x)65Zn', 'natMo(p,x)95mTc', 'natMo(p,x)96Tc']
         The monitoring reaction to use for the calculation.
     spectra_file_path : str
         Path to the spectrum file.
@@ -130,7 +154,7 @@ def calculate_Q_per_cm2(
         #     f"Timezone offset mismatch! end_of_beam_time ({eob_time_offset}) and spectra_start_time ({ss_time_offset}) do not match. "
         #      "Ensure both datetime objects are in the same timezone."
         # )
-        print(f"Cooling time: {cooling_time / 60:.2f} minutes for spectra {spectra_file_path} with start time {spectra_start_time} and end of beam time {end_of_beam_time}")
+            print(f"Cooling time: {cooling_time / 60:.2f} minutes for spectra {spectra_file_path} with start time {spectra_start_time} and end of beam time {end_of_beam_time}")
     else:
         print("Warning: end_of_beam_time is None, no cooling time will be used for decay correction.")
 
@@ -281,11 +305,12 @@ def calculate_Q_per_cm2(
 
 
 def calculate_Q(
-        monitoring_reaction: Literal['natCu(p,x)63Zn', 'natCu(p,x)65Zn'],
+        monitoring_reaction: Literal['natCu(p,x)63Zn', 'natCu(p,x)65Zn', 'natMo(p,x)95mTc', 'natMo(p,x)96Tc'],
         spectra_file_path: str,
         hpge_calibration: HPGeCalibration,
         monitoring_foil_area_density: UFloat,
         particle_energy_MeV: float | None = None,
+        particle_energy_MeV_out: float | None = None,
         particle_energy_distributions: list[tuple[np.ndarray, np.ndarray]] | None = None,
         end_of_beam_time: datetime | None = None,
         electrometer_data_analyzer: ElectrometerDataAnalyzer | None = None,
@@ -297,7 +322,7 @@ def calculate_Q(
 
     Parameters
     ----------
-    monitoring_reaction : Literal['natCu(p,x)63Zn', 'natCu(p,x)65Zn']
+    monitoring_reaction : Literal['natCu(p,x)63Zn', 'natCu(p,x)65Zn', 'natMo(p,x)95mTc', 'natMo(p,x)96Tc']
         The monitoring reaction to use for the calculation.
     spectra_file_path : str
         Path to the spectrum file.
@@ -307,6 +332,8 @@ def calculate_Q(
         The area density of the monitoring foil in g/cm^2. If beamspot does not cover the entire foil, this should be the area density of the irradiated portion (based on collimator area)
     particle_energy_MeV : float | None, optional
         The energy of the incident particle in MeV. If None, the energy distribution must be provided.
+    particle_energy_MeV_out : float | None, optional
+        The energy of the outgoing particle in MeV, can only be used if particle_energy_MeV is provided. If None, the energy distribution must be provided.
     particle_energy_distributions : list[tuple[np.ndarray, np.ndarray]] | None, optional
         A list of tuples, each containing two numpy arrays: the first array is the energy values in MeV, and the second array is the corresponding probability density values. If None, the particle_energy_MeV must be provided.
     end_of_beam_time : datetime | None, optional
@@ -355,14 +382,14 @@ def calculate_Q(
         cooling_time = (spectra_start_time - end_of_beam_time).total_seconds()
         eob_time_offset = end_of_beam_time.utcoffset()
         ss_time_offset = spectra_start_time.utcoffset()
-        if verbose:
-            print(f"end_of_beam_time: {end_of_beam_time}, utcoffset: {eob_time_offset}")
-            print(f"spectra_start_time: {spectra_start_time}, utcoffset: {ss_time_offset}")
         # assert eob_time_offset == ss_time_offset, (
         #     f"Timezone offset mismatch! end_of_beam_time ({eob_time_offset}) and spectra_start_time ({ss_time_offset}) do not match. "
         #      "Ensure both datetime objects are in the same timezone."
         # )
-        print(f"Cooling time: {cooling_time / 60:.2f} minutes for spectra {spectra_file_path} with start time {spectra_start_time} and end of beam time {end_of_beam_time}")
+        if verbose:
+            print(f"end_of_beam_time: {end_of_beam_time}, utcoffset: {eob_time_offset}")
+            print(f"spectra_start_time: {spectra_start_time}, utcoffset: {ss_time_offset}")
+            print(f"Cooling time: {cooling_time / 60:.2f} minutes for spectra {spectra_file_path} with start time {spectra_start_time} and end of beam time {end_of_beam_time}")
     else:
         print("Warning: end_of_beam_time is None, no cooling time will be used for decay correction.")
 
@@ -400,27 +427,13 @@ def calculate_Q(
         )
         A_SoM_list.append(A_SoM)
 
-    # calculate the average activity at end of beam, use loop to make sure uncertainties are handled correctly, i did not test np.mean and sum stuff
-    sum = 0
-    for A_EoB in A_EoB_list:
-        sum += A_EoB
-        if verbose:
-            print(f"Activity at end of beam for peak {A_EoB:.uS} Bq")
-    A_EoB_avg = sum / len(A_EoB_list)
 
-    sum = 0
-    for A_SoM in A_SoM_list:
-        sum += A_SoM
-        if verbose:
-            print(f"Activity at start of measurement for peak {A_SoM:.uS} Bq")
-    A_SoM_avg = sum / len(A_SoM_list)
+    A_EoB_avg = weighted_average(A_EoB_list)
+    A_SoM_avg = weighted_average(A_SoM_list)
 
     # calculate the number of target atoms
     if reaction.molar_mass is None:
         raise ValueError("Molar mass is not defined for the selected monitoring reaction.")
-
-    
-
 
     # load the cross-section data for the selected monitoring reaction
     this_file_path = "/".join(__file__.split("/")[:-1])
@@ -460,7 +473,61 @@ def calculate_Q(
         # take pen as max from last energy distribution, assuming that the last distribution is the one with the highest uncertanty
         max_flux_index = np.argmax(particle_energy_distributions[-1][1])  # index of max flux in the last distribution
         pen = nominal_value(particle_energy_distributions[-1][0][max_flux_index])  # energy of max flux in the last distribution
+        sigma = ufloat(sigma, cs_uncertainty_interp_func(pen) - cs_interp_func(pen))  # cross-section in mb
 
+    # if we also have the outgoing energy, we can use that to calculate the effective cross section, but only if we have a mono-energetic beam
+    elif particle_energy_MeV is not None and particle_energy_MeV_out is not None:
+        print("Using mono-energetic beam assumption for cross-section calculation with outgoing energy")
+
+        E_in = particle_energy_MeV
+        E_out = particle_energy_MeV_out
+
+        if E_out >= E_in:
+            raise ValueError("Outgoing energy must be smaller than incoming energy.")
+
+        # sample the excitation function across the energy interval
+        energy_grid = np.linspace(E_out, E_in, 1000)
+
+        # load the cross-section data for the selected monitoring reaction
+        msp_srim = parse_srim_data_normalized(f"{this_file_path}/{reaction.msp_data_path}")
+        msp_interp_func = interpolate_srim_data(msp_srim)
+
+        sigma_grid = cs_interp_func(energy_grid)
+        stopping_power_grid = msp_interp_func(energy_grid)
+
+        if np.any(stopping_power_grid <= 0):
+            raise ValueError("Stopping power must be positive throughout the energy interval.")
+
+        # Stopping-power-weighted effective cross section
+        inverse_stopping_power = 1 / stopping_power_grid
+
+        numerator = np.trapezoid(
+            sigma_grid * inverse_stopping_power,
+            energy_grid
+        )
+        denominator = np.trapezoid(
+            inverse_stopping_power,
+            energy_grid
+        )
+
+        sigma_eff = numerator / denominator
+
+        # apply the same weighting to the evaluated cross-section uncertainty
+        sigma_unc_grid = (
+            cs_uncertainty_interp_func(energy_grid) - sigma_grid
+        )
+
+        sigma_unc = np.trapezoid(
+            sigma_unc_grid * inverse_stopping_power,
+            energy_grid
+        ) / denominator
+
+        sigma = ufloat(sigma_eff, sigma_unc)  # cross section in mb
+
+        pen = (E_in + E_out) / 2  # effective energy for reporting
+
+        print(f"Energy interval: {E_out:.3f} - {E_in:.3f} MeV")
+        print(f"Effective cross section: {sigma:.3f} mb")
 
     else:
         print("Using mono-energetic beam assumption for cross-section calculation")
@@ -468,10 +535,11 @@ def calculate_Q(
         sigma = cs_interp_func(pen)
         # sigma = cs_interp_func(pen) # TODO: add uncertainty to cross-section
         # unc = cs_uncertainty_interp_func(pen) - sigma
+        sigma = ufloat(sigma, cs_uncertainty_interp_func(pen) - cs_interp_func(pen))  # cross-section in mb
 
     # TODO: add proper uncertainty propagation for the cross-section in both cases
     # assume error on effective cross section is just the error on the interpolated cross section at the given energy, this is a simplification
-    sigma = ufloat(sigma, cs_uncertainty_interp_func(pen) - cs_interp_func(pen))  # cross-section in mb
+    # sigma = ufloat(sigma, cs_uncertainty_interp_func(pen) - cs_interp_func(pen))  # cross-section in mb
     print(f"Cross Section for reaction {monitoring_reaction} at {pen:.2f} MeV: {sigma:.3uS} mb")
     # convert mb to b
     sigma = sigma * 1e-3  # cross-section in b

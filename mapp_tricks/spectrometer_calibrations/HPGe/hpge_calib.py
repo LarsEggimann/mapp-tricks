@@ -219,7 +219,7 @@ class HPGeCalibration:
         """
         decay_constant = log(2) / half_life  # decay constant [1/s]
         activity_at_start_of_spectra_measurement = self.get_activity_for_peak_at_start_of_measurement(peak_area, peak_energy, life_time, real_time, branching_ratio, half_life)
-        print(f"cooling time: {cooling_time}, decay constant: {decay_constant}, exp(decay_constant * cooling_time): {exp(decay_constant * cooling_time)}")
+        # print(f"cooling time: {cooling_time}, decay constant: {decay_constant}, exp(decay_constant * cooling_time): {exp(decay_constant * cooling_time)}")
         return activity_at_start_of_spectra_measurement * exp(decay_constant * cooling_time)  # activity at end of beam
 
     def get_activity_for_peak_at_end_of_beam_using_count_rate(self, count_rate: UFloat, peak_energy, real_time, cooling_time, branching_ratio, half_life) -> UFloat:
