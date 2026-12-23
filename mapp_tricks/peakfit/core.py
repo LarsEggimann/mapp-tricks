@@ -90,11 +90,18 @@ class PeakFitter:
         peak_height_0 = max(0, np.max(y) - b_0)
         amp_0 = peak_height_0 * sigma_0 * np.sqrt(2 * np.pi)
 
+        # poisson statistical uncertainty for each histogram bin
+        # use max(y, 1) to avoid zero uncertainty for empty bins, this is an approximation and not the true Poisson uncertainty
+        # it gives the empty bins the same uncertainty as bins with 1 count
+        y_err = np.sqrt(np.maximum(y, 1))
+
         popt, pcov = curve_fit(
             linear_gaussian_model,
             x,
             y,
             p0=[m_0, b_0, amp_0, mu_0, sigma_0],
+            sigma=y_err,
+            absolute_sigma=True,
             bounds=(
                 [-np.inf, -np.inf, 0,      energy_range[0], 0     ], # amp >= 0, sigma >= 0,  mu within fitting range
                 [ np.inf,  np.inf, np.inf, energy_range[1], np.inf],
@@ -106,8 +113,13 @@ class PeakFitter:
 
         m, b, amp, mu, sigma = cv_u
 
-        # Calculate area with uncertainty
-        area = amp / (x[1] - x[0])
+        # we assume linear energy calibration and therefore constant energy bin width across the ROI
+        # if the energy calibration shows strong non-linearity I will need to change this
+        bin_width = np.mean(np.diff(x))
+
+        # calculate area with uncertainty
+        # the uncertainty of the Gaussian amplitude already incorporates the influence of the fitted centroid, width and background through their correlations.
+        area = amp / bin_width
 
         # check peak significance
         snr = area.n / area.s

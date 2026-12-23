@@ -118,6 +118,10 @@ def plot_decay_curve_with_fit(spectra_df: pd.DataFrame, target_name: str = "unkn
         marker=dict(symbol='diamond', color=data_color),
     ), row=2, col=1)
 
+    # average percentage residuals absolute value
+    avg_percentage_residuals = np.mean(np.abs(percentage_residuals))
+    print(f"Average percentage residuals: +/-{avg_percentage_residuals:.2f}%")
+
     fig.update_yaxes(type='log', row=1, col=1)
     fig.update_yaxes(title_text='Residuals [%]', row=2, col=1)
     fig.update_xaxes(title_text='Time', row=2, col=1)

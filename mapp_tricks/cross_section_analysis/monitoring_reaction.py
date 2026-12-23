@@ -35,7 +35,8 @@ monitoring_reactions_dict = {
         intensities=[ufloat(0.083, 0.005), ufloat(0.0653, 0.0032)],
         half_life=ufloat(38.49, 0.05) * 60,  # seconds
         molar_mass=ufloat(63.546, 0.003),  # g/mol
-        # scale_factor=1.0123
+        # scale_factor=0.9591
+        # scale_factor=0.9877
     ),
     'natCu(p,x)65Zn': MonitoringReaction(
         name='natCu(p,x)65Zn',
@@ -45,7 +46,8 @@ monitoring_reactions_dict = {
         intensities=[ufloat(0.5012, 0.0007)],
         half_life=ufloat(243.93, 0.09) * 24 * 60 * 60,  # seconds
         molar_mass=ufloat(63.546, 0.003),  # g/mol
-        # scale_factor=0.9724
+        # scale_factor=1.0917
+        # scale_factor=1.0276
     ),
     'natMo(p,x)96Tc': MonitoringReaction(
         name='natMo(p,x)96Tc',

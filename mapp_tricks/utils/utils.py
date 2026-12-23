@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Optional
 from scipy.interpolate import interp1d
 from uncertainties.unumpy import nominal_values, std_devs # type: ignore
@@ -233,8 +233,11 @@ def parse_iaea_monitor_reaction(file_path):
 
     return df
 
-def weighted_average(values: list[UFloat]) -> UFloat:
+def weighted_average(values: Iterable[UFloat]) -> UFloat:
     """Calculate the inverse-variance weighted average of a list of UFloat values."""
+
+    values = list(values) # make sure stuff like if not values works, since numpy arrays do not with this
+
     if not values:
         raise ValueError("Cannot calculate the weighted average of an empty list.")
 
