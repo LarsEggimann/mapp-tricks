@@ -11,13 +11,14 @@ from datetime import datetime
 from ..peakfit import PeakFitter
 from ..spectrometer_calibrations import HPGeCalibration
 from ..orbitos_utils import ElectrometerDataAnalyzer
-from ..utils import parse_iaea_monitor_reaction, parse_srim_data_normalized, interpolate_srim_data, weighted_average
+from ..stopping_power import load_stopping_power
+from ..utils import parse_iaea_monitor_reaction, interpolate_srim_data, weighted_average
 
 @dataclass
 class MonitoringReaction:
     name: str
     data_path: str
-    msp_data_path: str
+    foil_material: str  # element symbol, used to load the stopping power
     gamma_lines: list[float]  # keV, sorted from low to high
     intensities: list[UFloat] # as fraction
     half_life: UFloat  # seconds
@@ -30,7 +31,7 @@ monitoring_reactions_dict = {
     'natCu(p,x)63Zn': MonitoringReaction(
         name='natCu(p,x)63Zn',
         data_path='data/natCu_p_x_63Zn.txt',
-        msp_data_path='data/MSP_29Cu_srim.txt',
+        foil_material='Cu',
         gamma_lines=[669.64, 962.07],
         intensities=[ufloat(0.083, 0.005), ufloat(0.0653, 0.0032)],
         half_life=ufloat(38.49, 0.05) * 60,  # seconds
@@ -41,7 +42,7 @@ monitoring_reactions_dict = {
     'natCu(p,x)65Zn': MonitoringReaction(
         name='natCu(p,x)65Zn',
         data_path='data/natCu_p_x_65Zn.txt',
-        msp_data_path='data/MSP_29Cu_srim.txt',
+        foil_material='Cu',
         gamma_lines=[1115.539],
         intensities=[ufloat(0.5012, 0.0007)],
         half_life=ufloat(243.93, 0.09) * 24 * 60 * 60,  # seconds
@@ -52,7 +53,7 @@ monitoring_reactions_dict = {
     'natMo(p,x)96Tc': MonitoringReaction(
         name='natMo(p,x)96Tc',
         data_path='data/natMo_p_x_96Tc.txt',
-        msp_data_path='data/MSP_42Mo_srim.txt',
+        foil_material='Mo',
         gamma_lines=[778.22, 812.54, 849.86, 1126.85],
         intensities=[ufloat(0.99760, 0.001), ufloat(0.82, 0.03), ufloat(0.98, 0.04), ufloat(0.152, 0.012)],
         half_life=ufloat(4.28, 0.07) * 24 * 60 * 60,  # seconds
@@ -61,7 +62,7 @@ monitoring_reactions_dict = {
         'natMo(p,x)95mTc': MonitoringReaction(
         name='natMo(p,x)95mTc',
         data_path='data/natMo_p_x_95mTc.txt',
-        msp_data_path='data/MSP_42Mo_srim.txt',
+        foil_material='Mo',
         gamma_lines=[204.117, 582.082, 835.149],
         intensities=[ufloat(0.632, 0.008), ufloat(0.30, 0.004), ufloat(0.266, 0.004)],       
         half_life=ufloat(61, 2) * 24 * 60 * 60,  # seconds
@@ -490,9 +491,8 @@ def calculate_Q(
         # sample the excitation function across the energy interval
         energy_grid = np.linspace(E_out, E_in, 1000)
 
-        # load the cross-section data for the selected monitoring reaction
-        msp_srim = parse_srim_data_normalized(f"{this_file_path}/{reaction.msp_data_path}")
-        msp_interp_func = interpolate_srim_data(msp_srim)
+        # load the stopping power of the monitor foil
+        msp_interp_func = interpolate_srim_data(load_stopping_power(reaction.foil_material))
 
         sigma_grid = cs_interp_func(energy_grid)
         stopping_power_grid = msp_interp_func(energy_grid)

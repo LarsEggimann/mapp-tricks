@@ -3,3 +3,5 @@ recursive-include mapp_tricks/spectrometer_calibrations/HPGe/calibrations *.csv
 recursive-include mapp_tricks/spectrometer_calibrations/x_ray/calibration-data *.txt
 recursive-include mapp_tricks/spectrometer_calibrations/x_ray/calibration-data *.csv
 recursive-include mapp_tricks/film_analyzer *.json
+recursive-include mapp_tricks/cross_section_analysis/data *.txt
+recursive-include mapp_tricks/stopping_power/data *.txt

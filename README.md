@@ -165,6 +165,20 @@ integrated_correction_factor = eda.get_integrated_correction_factor(
 print(f"Integrated correction factor: {integrated_correction_factor:.3f}")
 ```
 
+## Usage of Stopping Power
+Calculates the energy of a proton after passing through a foil, using the bundled SRIM stopping power data (up to 20 MeV).
+
+```python
+from uncertainties import ufloat
+from mapp_tricks.stopping_power import available_materials, get_exit_energy
+
+print(available_materials())  # ['Al', 'Ti', 'Cu', 'Nb', 'Mo']
+
+E_out = get_exit_energy('Cu', incident_energy_MeV=ufloat(18, 0.1), thickness_um=ufloat(25, 0.5))
+print(f"Exit energy: {E_out:.3f} MeV")
+```
+By default a 5% stopping power uncertainty is assumed, change it with `stopping_power_factor=ufloat(1.0, 0.02)`. The density is taken from the SRIM file unless `density_g_cm3` is given. To add a material, put its SRIM table in `mapp_tricks/stopping_power/data`, named like `MSP_29Cu_srim.txt`.
+
 ## Usage of Film Analyzer
 The `film_analyzer` module provides tools to analyze scanned images of gafchromic films. It can read the image, extract the RGB channels, and convert the pixel values to dose using a calibration curve defined in a bundled JSON file.
 ### Basic Usage

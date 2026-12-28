@@ -23,7 +23,7 @@ my_plotly_theme.layout.update(
     width=850,
     height=450,
     font=dict(
-        family="AVHershey Complex", # before: Computer Modern
+        family="AVHershey Complex", # https://online-fonts.com/fonts/avhershey, before: Computer Modern
         size=24,
         color=text_color
     ),
