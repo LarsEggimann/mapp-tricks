@@ -482,8 +482,9 @@ def calculate_Q(
     elif particle_energy_MeV is not None and particle_energy_MeV_out is not None:
         print("Using mono-energetic beam assumption for cross-section calculation with outgoing energy")
 
-        E_in = particle_energy_MeV
-        E_out = particle_energy_MeV_out
+        # only the nominal energies are used, their uncertainty is not propagated to the cross section
+        E_in = nominal_value(particle_energy_MeV)
+        E_out = nominal_value(particle_energy_MeV_out)
 
         if E_out >= E_in:
             raise ValueError("Outgoing energy must be smaller than incoming energy.")

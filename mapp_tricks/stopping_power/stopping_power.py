@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd  # type: ignore
 from scipy.integrate import cumulative_trapezoid
 from uncertainties import UFloat, ufloat  # type: ignore
-from uncertainties import nominal_value, std_dev  # type: ignore
+from uncertainties import nominal_value  # type: ignore
 
 from ..utils import interpolate_srim_data, parse_srim_data_normalized
 
@@ -70,8 +70,7 @@ def _exit_energy(energy: float, areal_density: float, factor: float, stopping_po
     """Solve  ∫ dE / (factor * S(E)) = areal_density [mg/cm²]  (from E_out to E_in) for E_out [MeV]."""
     e_max = stopping_power["Energy_MeV"].max()
     if energy > e_max:
-        raise ValueError(f"Energy {energy:.3f} MeV is above the stopping power data (max. {e_max:g} MeV). "
-                         "Note that the energy uncertainty is added to the incident energy.")
+        raise ValueError(f"Energy {energy:.3f} MeV is above the stopping power data (max. {e_max:g} MeV).")
     if energy <= E_MIN_MEV:
         return 0.0
 
@@ -85,18 +84,27 @@ def _exit_energy(energy: float, areal_density: float, factor: float, stopping_po
     return float(np.interp(remaining_range, ranges, grid))
 
 
+# One variable for all calls, so that the stopping power error is fully correlated between the foils of a stack
+DEFAULT_STOPPING_POWER_FACTOR = ufloat(1.0, 0.05)
+
+
 def get_exit_energy(
     material: str,
     incident_energy_MeV: UFloat | float,
     thickness_um: UFloat | float,
     density_g_cm3: float | None = None,
-    stopping_power_factor: UFloat | float = ufloat(1.0, 0.05),
+    stopping_power_factor: UFloat | float = DEFAULT_STOPPING_POWER_FACTOR,
 ) -> UFloat:
     """Calculate the energy of a proton after passing through a foil.
 
     The uncertainties of the incident energy, the thickness and the stopping power are propagated
-    with central finite differences and added in quadrature (assumed to be independent). This is a
-    linear approximation, so it is unreliable if the proton almost stops in the foil.
+    linearly with the analytic derivatives of the range equation
+    ∫ dE / (factor * S(E)) = areal density. This is unreliable if the proton almost stops in the foil.
+
+    The result stays correlated with the inputs, so a foil stack can be calculated by using the exit
+    energy as the incident energy of the next foil. Errors that share the same ufloat object are
+    correlated: by default this is the stopping power error of all foils and materials. For independent
+    errors pass separate objects, e.g. one `ufloat(1.0, 0.05)` per material.
 
     Args:
         material: Element symbol, e.g. 'Al' or 'Cu', see `available_materials`.
@@ -107,27 +115,30 @@ def get_exit_energy(
             uncertainty of the stopping power. Defaults to 1.00 +/- 0.05.
 
     Returns:
-        Exit energy [MeV] with uncertainty, the nominal value is 0 if the proton stops in the foil.
+        Exit energy [MeV] with uncertainty. It is 0 +/- 0 if the proton stops in the foil.
     """
     density = get_material_density(material) if density_g_cm3 is None else density_g_cm3
     stopping_power = load_stopping_power(material)
 
-    inputs = (incident_energy_MeV, thickness_um, stopping_power_factor)
-    nominal = [float(nominal_value(x)) for x in inputs]
-    if nominal[0] <= 0 or nominal[1] < 0 or nominal[2] <= 0 or density <= 0:
+    e_in, thickness, factor = (float(nominal_value(x)) for x in (incident_energy_MeV, thickness_um, stopping_power_factor))
+    if e_in <= 0 or thickness < 0 or factor <= 0 or density <= 0:
         raise ValueError("Energy, density and stopping power factor must be positive, thickness must not be negative.")
 
-    def solve(energy: float, thickness: float, factor: float) -> float:
-        areal_density = thickness * 1e-4 * density * 1e3  # µm -> cm, g/cm³ -> mg/cm³
-        return _exit_energy(energy, areal_density, factor, stopping_power)
+    density_per_um = density * 1e-4 * 1e3  # areal density per thickness, mg/cm² per µm
+    e_out = _exit_energy(e_in, thickness * density_per_um, factor, stopping_power)
+    if e_out <= 0:
+        return ufloat(0.0, 0.0)
 
-    variance = 0.0
-    for i, x in enumerate(inputs):
-        sigma = std_dev(x)
-        if sigma > 0:
-            upper, lower = nominal.copy(), nominal.copy()
-            upper[i] += sigma
-            lower[i] -= sigma
-            variance += ((solve(*upper) - solve(*lower)) / 2) ** 2
+    s_in, s_out = interpolate_srim_data(stopping_power)([e_in, e_out])  # MeV/(mg/cm²)
+    dE_dEin = s_out / s_in
+    dE_dthickness = -factor * s_out * density_per_um
+    dE_dfactor = -s_out * thickness * density_per_um
 
-    return ufloat(solve(*nominal), np.sqrt(variance))
+    # linear combination of the inputs (deviations from their nominal values) to keep the correlations
+    result = (
+        e_out
+        + dE_dEin * (incident_energy_MeV - e_in)
+        + dE_dthickness * (thickness_um - thickness)
+        + dE_dfactor * (stopping_power_factor - factor)
+    )
+    return result if isinstance(result, UFloat) else ufloat(result, 0.0)
